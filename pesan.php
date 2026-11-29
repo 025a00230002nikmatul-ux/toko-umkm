@@ -2,7 +2,11 @@
 declare(strict_types=1);
 
 require __DIR__ . "/data.php";
+require __DIR__ . "/koneksi.php";
 require __DIR__ . "/functions.php";
+
+// Daftar produk untuk dropdown kini dibaca dari database (P10)
+$daftarProduk = ambilProduk($pdo);
 
 // ---------- 1. Nilai awal form ----------
 // Produk bisa sudah terpilih dari tombol "Pesan" di katalog (pesan.php?produk=P03)
@@ -30,12 +34,12 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
         "catatan"     => trim((string) filter_input(INPUT_POST, "catatan")),
     ];
 
-    // 2b. Validasi
-    $kesalahan = validasiPesanan($input, $daftarProduk);
+    // 2b. Validasi: cari produk yang dipilih di database, lalu periksa
+    $produk = ambilProdukByKode($pdo, $input["kode_produk"]);
+    $kesalahan = validasiPesanan($input, $produk);
 
     // 2c. Lolos validasi: simpan, lalu REDIRECT (pola Post/Redirect/Get)
     if (count($kesalahan) === 0) {
-        $produk = cariProdukByKode($daftarProduk, $input["kode_produk"]);
         $jumlah = (int) $input["jumlah"];
         $kode   = buatKodePesanan(count(bacaPesanan(FILE_PESANAN)) + 1);
 

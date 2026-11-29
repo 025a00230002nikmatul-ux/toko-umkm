@@ -2,34 +2,40 @@
 declare(strict_types=1);
 
 require __DIR__ . "/data.php";
+require __DIR__ . "/koneksi.php";
 require __DIR__ . "/functions.php";
 
-// ---------- 1. Tangkap parameter GET dari URL ----------
-// Contoh URL: index.php?q=kopi&kategori=Minuman
+// ---------- 1. Tangkap parameter GET ----------
 $kataKunci = trim((string) filter_input(INPUT_GET, "q"));
 $kategoriDipilih = (string) filter_input(INPUT_GET, "kategori");
 $urut = (string) filter_input(INPUT_GET, "urut");
 
-// ---------- 2. Validasi: kategori harus ada di daftar putih ----------
+// ---------- 2. Daftar kategori dari database ----------
+$daftarKategori = array_merge(
+    ["Semua"],
+    array_column(ambilSemuaKategori($pdo), "nama")
+);
+
+// Menghitung jumlah produk pada setiap kategori
+$sqlJumlah = "SELECT k.nama, COUNT(p.kode) AS jumlah
+              FROM kategori AS k
+              LEFT JOIN produk AS p ON p.id_kategori = k.id
+              GROUP BY k.id, k.nama";
+
+$jumlahKategori = $pdo->query($sqlJumlah)->fetchAll(PDO::FETCH_KEY_PAIR);
+
 if (!in_array($kategoriDipilih, $daftarKategori, true)) {
     $kategoriDipilih = "Semua";
 }
 
-// ---------- 3. Validasi: urutan harus ada di daftar putih ----------
-if (!in_array($urut, ["termurah", "termahal"], true)) {
-    $urut = "";
+// ---------- 3. Pencarian, filter, dan pengurutan ----------
+$daftarUrutan = ["termurah", "termahal", "nama"];
+
+if (!in_array($urut, $daftarUrutan, true)) {
+    $urut = "termurah";
 }
 
-// ---------- 4. Olah data: filter kategori, lalu cari nama ----------
-$produkTampil = filterKategori($daftarProduk, $kategoriDipilih);
-$produkTampil = cariProduk($produkTampil, $kataKunci);
-
-// ---------- 5. Urutkan berdasarkan harga ----------
-if ($urut === "termurah") {
-    usort($produkTampil, fn(array $a, array $b): int => $a["harga"] <=> $b["harga"]);
-} elseif ($urut === "termahal") {
-    usort($produkTampil, fn(array $a, array $b): int => $b["harga"] <=> $a["harga"]);
-}
+$produkTampil = ambilProduk($pdo, $kataKunci, $kategoriDipilih, $urut);
 ?>
 <!DOCTYPE html>
 <html lang="id">
@@ -46,11 +52,11 @@ if ($urut === "termurah") {
         <a href="index.php" class="aktif">Katalog</a>
         <a href="pesan.php">Pesan</a>
         <a href="daftar-pesanan.php">Daftar Pesanan</a>
+        <a href="ringkasan.php">Ringkasan</a>
     </nav>
 </header>
 
 <main class="wadah">
-    <!-- Form pencarian: method GET agar hasilnya bisa di-bookmark dan dibagikan -->
     <form action="index.php" method="get" class="cari">
         <input type="search" name="q" placeholder="Cari produk..." value="<?= e($kataKunci) ?>">
 
@@ -58,26 +64,21 @@ if ($urut === "termurah") {
             <?php foreach ($daftarKategori as $kategori): ?>
                 <option value="<?= e($kategori) ?>" <?= $kategori === $kategoriDipilih ? "selected" : "" ?>>
                     <?= e($kategori) ?>
+                    <?= $kategori !== "Semua" ? "(" . ($jumlahKategori[$kategori] ?? 0) . ")" : "" ?>
                 </option>
             <?php endforeach; ?>
         </select>
 
         <select name="urut">
-            <option value="">Urutkan</option>
-            <option value="termurah" <?= $urut === "termurah" ? "selected" : "" ?>>
-                Termurah
-            </option>
-            <option value="termahal" <?= $urut === "termahal" ? "selected" : "" ?>>
-                Termahal
-            </option>
+            <option value="termurah" <?= $urut === "termurah" ? "selected" : "" ?>>Termurah</option>
+            <option value="termahal" <?= $urut === "termahal" ? "selected" : "" ?>>Termahal</option>
+            <option value="nama" <?= $urut === "nama" ? "selected" : "" ?>>Nama A-Z</option>
         </select>
 
         <button type="submit">Cari</button>
     </form>
 
-    <?php if ($kataKunci !== ""): ?>
-        <p class="info">Hasil pencarian "<?= e($kataKunci) ?>": <?= count($produkTampil) ?> produk.</p>
-    <?php endif; ?>
+    <p class="info"><?= count($produkTampil) ?> produk ditemukan.</p>
 
     <section class="grid">
         <?php if (count($produkTampil) === 0): ?>
@@ -86,10 +87,13 @@ if ($urut === "termurah") {
 
         <?php foreach ($produkTampil as $produk): ?>
             <?php $status = statusStok($produk["stok"]); ?>
-
             <article class="kartu">
                 <span class="<?= kelasBadge($status) ?>"><?= $status ?></span>
-                <h2><?= e($produk["nama"]) ?></h2>
+                <h2>
+                    <a href="produk.php?kode=<?= urlencode($produk["kode"]) ?>">
+                        <?= e($produk["nama"]) ?>
+                    </a>
+                </h2>
                 <p class="kategori"><?= e($produk["kategori"]) ?> · <?= e($produk["kode"]) ?></p>
                 <p class="harga"><?= formatRupiah($produk["harga"]) ?></p>
 
